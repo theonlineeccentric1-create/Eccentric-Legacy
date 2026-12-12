@@ -1,39 +1,43 @@
-name: Build and attest artifacts
+name: Validate Shopify theme
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
-  release:
-    types: [created]
 
 permissions:
   contents: read
-  attestations: write
-  id-token: write
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Build artifacts
+      - name: Validate theme files and JSON
         run: |
-          echo "artifact1" > artifact1
-          echo "artifact2" > artifact2
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-artifacts
-          path: |
-            artifact1
-            artifact2
+          required = [
+              "layout/theme.liquid",
+              "config/settings_schema.json",
+              "templates/index.json",
+              "sections/header.liquid",
+              "sections/footer.liquid",
+          ]
+          missing = [path for path in required if not Path(path).is_file()]
+          if missing:
+              raise SystemExit(f"Missing required theme files: {', '.join(missing)}")
 
-      - name: Attest artifacts
-        uses: actions/attest-build-provenance@v3
-        with:
-          subject-path: |
-            artifact1
-            artifact2
+          json_files = sorted(Path("config").rglob("*.json")) + sorted(Path("templates").rglob("*.json"))
+          for path in json_files:
+              with path.open(encoding="utf-8") as file:
+                  json.load(file)
+          print(f"Validated {len(required)} required files and {len(json_files)} JSON files.")
+          PY
